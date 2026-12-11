@@ -10,3 +10,4 @@ public/data/*.json
 # Editor / OS
 .DS_Store
 *.log
+.env.local
