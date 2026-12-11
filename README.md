@@ -13,7 +13,7 @@ conda activate aurora-exp
 pip install microsoft-aurora
 ```
 
-## 1. Run inference 
+## 1. Run inference on random data
 
 Run inference code on random data point to check Aurora works locally
 
@@ -24,4 +24,42 @@ export KMP_DUPLICATE_LIB_OK=TRUE
 python inference_basic.py
 ```
 
-## TODO: run Aurora on Norway data 
+## Run Aurora on Norway data 
+
+### Installation:
+
+1. Download [vibe-kit](https://github.com/microsoft/vibe-kit) as a zip file, copy skills/msresearch-aurora folder to this repository
+
+2. Install Python dependency
+```
+cd msresearch-aurora/assets/inference/norway-example
+
+uv venv .venv
+source .venv/bin/activate
+
+uv pip install -r scripts/requirements.txt
+```
+
+3. Generate observations in JSON
+
+```
+uv run python3 scripts/build_forecast_module.py \
+  data/norway_surface.nc \
+  --output frontend/public/data/auroraForecast.json \
+  --region-name 'ERA5 Observations: Norway June 1-7'
+```
+
+4. This should generate json file: norway-example/frontend/public/data/auroraForecast.json
+
+Run the frontend for visualization:
+
+```
+cd frontend
+npm install
+npm run dev
+```
+
+5. Open http://localhost:5174/ to see Norway data
+
+
+
