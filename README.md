@@ -4,6 +4,8 @@ Evaluating and adapting weather foundation model [Aurora](https://github.com/mic
 
 
 ## Installation
+For more information on installation, check [documentation](https://github.com/microsoft/vibe-kit/blob/main/skills/msresearch-aurora/docs/inference-basics.md)
+
 ```commandline
 conda create -n aurora-exp python=3.10 -y
 conda activate aurora-exp
