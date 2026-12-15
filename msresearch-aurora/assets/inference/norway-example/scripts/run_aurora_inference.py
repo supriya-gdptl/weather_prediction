@@ -256,12 +256,16 @@ if __name__ == "__main__":
         atmos_nc = Path(sys.argv[4])  # after --atmos
         static_nc = Path(sys.argv[6])  # after --static
         output_nc = Path(sys.argv[8])  # after --output
+        num_steps = int(sys.argv[10])  # after --num_steps
     else:
         # Default paths (Norway example bundled data)
         surf_nc = Path("data/norway_surface.nc")
         atmos_nc = Path("data/norway_atmospheric.nc")
         static_nc = Path("data/norway_static.nc")
         output_nc = Path("data/norway_june8_forecast.nc")
+
+    # append num_steps to output_nc file name
+    output_nc = Path(str(output_nc).replace(".nc",f"_num_steps_{num_steps}.nc"))
 
     print("=" * 70)
     print("Aurora Inference: Norway Regional Forecast")
@@ -288,7 +292,7 @@ if __name__ == "__main__":
     print("\n" + "=" * 70)
     print("PHASE 2: Running Aurora Forecast")
     print("=" * 70)
-    forecast = run_forecast(batch, num_steps=4)
+    forecast = run_forecast(batch, num_steps=num_steps)
 
     # Save results
     print("\n" + "=" * 70)
@@ -305,6 +309,6 @@ if __name__ == "__main__":
     print(f"Time range: {base_time} + 4 steps (1 day)")
     print("\nNext step: Convert to JSON for visualization")
     print(f"  python3 scripts/build_forecast_module.py {output_nc} \\")
-    print("    --output frontend/public/data/auroraForecastPredictions.json \\")
+    print(f"    --output frontend/public/data/auroraForecastPredictions_{num_steps}.json \\")
     print("    --region-name 'Aurora Forecast: Norway June 8' \\")
-    print("    --max-steps 4")
+    print(f"    --max-steps {num_steps}")
