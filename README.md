@@ -104,7 +104,7 @@ python check_aurora_dataset.py --data-dir ../norway-example/data
 python check_divergence.py --forecast ../norway-example/data/norway_june8_forecast_num_steps_4.nc
 ```
 
-9. Run evaluation to compare `t2m`. (Other variables are: u10, v10, t2m, msl)
+9. Run evaluation to compare `t2m` (single step). (Other variables are: u10, v10, t2m, msl)
 ```
 cd msresearch-aurora/assets/inference/scripts
 
@@ -112,5 +112,31 @@ python validate_forecast.py \
     --forecast ../norway-example/data/norway_june8_forecast_num_steps_4.nc \
     --observations ../norway-example/data/norway_june8_actual.nc \
     --variable t2m
-    --plot ../norway-example/data/forecast_comparison_num_steps_4.png
+    --plot ../norway-example/data/forecast_comparison_one_step.png
+```
+
+10. Run evaluation on 4 steps
+```
+cd msresearch-aurora/assets/inference/scripts
+
+python validate_forecast_rollout.py \
+  --forecast ../norway-example/data/norway_june8_forecast_num_steps_4.nc \
+  --observations ../norway-example/data/norway_june8_actual.nc \
+  --variable t2m \
+  --plot ../norway-example/data/norway_june8_comparison_four_step.png
+```
+
+11. Run benchmarking on Norway data:
+
+```
+cd msresearch-aurora/assets/inference
+
+uv run python3 scripts/run_aurora_inference_latency_benchmark.py \
+  --surf data/norway_surface.nc \
+  --atmos data/norway_atmospheric.nc \
+  --static data/norway_static.nc \
+  --num_steps 4 \
+  --warmup_runs 3 \
+  --num_runs 30
+
 ```
