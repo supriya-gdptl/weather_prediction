@@ -28,6 +28,7 @@ def validate_forecast(
     variable: str = "t2m",
     *,
     plot_path: str | None = None,
+    step_num: int
 ) -> Dict[str, float]:
     """Return accuracy metrics comparing forecast to observations.
 
@@ -53,9 +54,12 @@ def validate_forecast(
     time_dims = [
         d for d in pred_var.dims if d not in ("latitude", "longitude", "lat", "lon")
     ]
+    print("=" * 70)
+    print(step_num, type(step_num))
+    print("=" * 70)
     if time_dims:
-        pred_vals = pred_var.isel({time_dims[0]: 0}, drop=True).values
-        obs_vals = obs_matched[variable].isel({time_dims[0]: 0}, drop=True).values
+        pred_vals = pred_var.isel({time_dims[0]: step_num}, drop=True).values
+        obs_vals = obs_matched[variable].isel({time_dims[0]: step_num}, drop=True).values
     else:
         pred_vals = pred_var.values
         obs_vals = obs_matched[variable].values
@@ -80,19 +84,19 @@ def validate_forecast(
         "correlation": corr,
     }
 
-    print("Validation Metrics:")
+    print(f"Validation Metrics for step {step_num}:")
     print(f"  RMSE: {rmse:.2f} K")
     print(f"  MAE:  {mae:.2f} K")
     print(f"  Bias: {bias:.2f} K")
     print(f"  Corr: {corr:.3f}")
 
     if plot_path:
-        _plot(pred_ds, obs_matched, variable, plot_path)
+        _plot(pred_ds, obs_matched, variable, plot_path, step_num)
 
     return metrics
 
 
-def _plot(pred_ds, obs_ds, variable: str, output_path: str) -> None:
+def _plot(pred_ds, obs_ds, variable: str, output_path: str, step_num: int) -> None:
     import matplotlib.pyplot as plt
 
     fig, axes = plt.subplots(1, 3, figsize=(15, 4))
@@ -101,7 +105,7 @@ def _plot(pred_ds, obs_ds, variable: str, output_path: str) -> None:
     time_dims = [
         d for d in pred_var.dims if d not in ("latitude", "longitude", "lat", "lon")
     ]
-    sel = {time_dims[0]: 0} if time_dims else {}
+    sel = {time_dims[0]: step_num} if time_dims else {}
 
     pred_ds[variable].isel(sel).plot(ax=axes[0])
     axes[0].set_title("Aurora Forecast")
@@ -128,16 +132,21 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--plot", default=None, help="Save comparison plot to this path"
     )
+    parser.add_argument(
+        "--step", default=0, help="time step to evaluate (values from 0,1,2,3)"
+    )
     return parser.parse_args()
 
 
 def main() -> None:
     args = _parse_args()
+    
     validate_forecast(
         args.forecast,
         args.observations,
         variable=args.variable,
         plot_path=args.plot,
+        step_num=int(args.step)
     )
 
 
