@@ -87,7 +87,7 @@ python download_era5_subset.py \
   --variables 2m_temperature 10m_u_component_of_wind 10m_v_component_of_wind mean_sea_level_pressure \
   --year 2025 --month 06 --days 08 \
   --hours 00 06 12 18 \
-  --area 72.75 4 57 31.75 \
+  --area 72.75 4 57 31.75 \ # North, West, South, East
   --target ../norway-example/data/norway_june8_actual.nc
 ```
 
@@ -139,4 +139,19 @@ uv run python3 scripts/run_aurora_inference_latency_benchmark.py \
   --warmup_runs 3 \
   --num_runs 30
 
+```
+
+## Run Aurora on India region
+
+1. Download data
+
+```
+cd msresearch-aurora/assets/inference/scripts
+
+python setup_region.py \        
+    --name "India" \
+    --lat-min 6.0 \
+    --lat-max 37.5 \
+    --lon-min 68.0 \
+    --lon-max 97.5
 ```
