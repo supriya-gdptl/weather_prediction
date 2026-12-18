@@ -155,3 +155,64 @@ python setup_region.py \
     --lon-min 68.0 \
     --lon-max 97.5
 ```
+
+```
+# download June 8 data
+
+python download_era5_subset.py \
+    --dataset reanalysis-era5-single-levels \
+    --variables 2m_temperature \
+               10m_u_component_of_wind \
+               10m_v_component_of_wind \
+               mean_sea_level_pressure \
+    --year 2025 \
+    --month 06 \
+    --days 08 \
+    --hours 00 06 12 18 \
+    --area 38.0 68.0 6.0 100.0 \
+    --target ../india-example/data/india_june8_actual.nc
+```
+
+2. Run Aurora inference on India region:
+
+```
+cd msresearch-aurora/assets/inference/india-example
+
+uv run python3 scripts/run_aurora_inference.py \
+  --surf data/india_surface.nc \
+  --atmos data/india_atmospheric.nc \
+  --static data/india_static.nc \
+  --output data/india_june8_forecast.nc --num_steps 4
+```
+
+3. Visualize prediction
+
+```
+cd msresearch-aurora/assets/inference/india-example
+
+# following line generates file: india-example/frontend/public/data/auroraForecast.json
+
+uv run python3 scripts/build_forecast_module.py \
+  data/india_surface.nc \
+  --output frontend/public/data/auroraForecast.json \
+  --region-name 'ERA5 Observations: India June 1-7'
+
+# following line generates file: india-example/frontend/public/data/auroraForecastPredictions.json
+
+uv run python3 scripts/build_forecast_module.py \
+  data/india_june8_forecast_num_steps_4.nc \
+  --output frontend/public/data/auroraForecastPredictions.json \
+  --region-name 'Aurora Forecast: India June 8' \
+  --max-steps 4
+```
+
+4. Run evaluation to compare `t2m` (four step). (Other variables are: u10, v10, t2m, msl)
+```
+cd msresearch-aurora/assets/inference/scripts
+
+python validate_forecast_rollout.py \
+  --forecast ../india-example/data/india_june8_forecast_num_steps_4.nc \
+  --observations ../india-example/data/india_june8_actual.nc \
+  --variable t2m \
+  --plot ../india-example/data/india_june8_comparison_four_step.png
+```

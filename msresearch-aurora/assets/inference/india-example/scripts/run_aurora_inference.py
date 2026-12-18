@@ -181,6 +181,15 @@ def save_forecast_netcdf(
     t2m_list = [pred.surf_vars["2t"][0, 0].cpu().numpy() for pred in predictions]
     msl_list = [pred.surf_vars["msl"][0, 0].cpu().numpy() for pred in predictions]
 
+    # Extract specific humidity at 1000 hPa only
+    # pressure_levels = predictions[0].metadata.atmos_levels
+    # level_idx = list(pressure_levels).index(1000)
+
+    # q_list = [
+    #     pred.atmos_vars["q"][0, 0, level_idx].cpu().numpy()
+    #     for pred in predictions
+    # ]
+
     lat_dim, lon_dim = t2m_list[0].shape
     print(f"DEBUG: Extracted array shape: (lat={lat_dim}, lon={lon_dim})")
     print(
@@ -196,6 +205,10 @@ def save_forecast_netcdf(
     v10 = np.stack(v10_list, axis=0)
     t2m = np.stack(t2m_list, axis=0)
     msl = np.stack(msl_list, axis=0)
+    
+    # q = np.stack(q_list, axis=0)
+
+    # print("q at 1000 hPa shape:", q.shape)
 
     # Generate time coordinates (6-hour steps from base_time)
     num_steps = len(predictions)
@@ -215,6 +228,8 @@ def save_forecast_netcdf(
             "v10": (["valid_time", "latitude", "longitude"], v10),
             "t2m": (["valid_time", "latitude", "longitude"], t2m),
             "msl": (["valid_time", "latitude", "longitude"], msl),
+            # Specific humidity
+            # "q": (["valid_time", "latitude", "longitude"], q),
         },
         coords={
             "latitude": lats,
@@ -223,7 +238,7 @@ def save_forecast_netcdf(
         },
         attrs={
             "description": "Aurora forecast",
-            "model": "AuroraSmallPretrained",
+            "model": "AuroraPretrained",
             "forecast_start": str(base_time),
             "num_steps": num_steps,
         },
@@ -258,17 +273,17 @@ if __name__ == "__main__":
         output_nc = Path(sys.argv[8])  # after --output
         num_steps = int(sys.argv[10])  # after --num_steps
     else:
-        # Default paths (Norway example bundled data)
-        surf_nc = Path("data/norway_surface.nc")
-        atmos_nc = Path("data/norway_atmospheric.nc")
-        static_nc = Path("data/norway_static.nc")
-        output_nc = Path("data/norway_june8_forecast.nc")
+        # Default paths (India example bundled data)
+        surf_nc = Path("data/india_surface.nc")
+        atmos_nc = Path("data/india_atmospheric.nc")
+        static_nc = Path("data/india_static.nc")
+        output_nc = Path("data/india_june8_forecast.nc")
 
     # append num_steps to output_nc file name
     output_nc = Path(str(output_nc).replace(".nc",f"_num_steps_{num_steps}.nc"))
 
     print("=" * 70)
-    print("Aurora Inference: Norway Regional Forecast")
+    print("Aurora Inference: India Regional Forecast")
     print("=" * 70)
     print(f"\nDevice: {DEVICE}")
     print(
@@ -310,5 +325,5 @@ if __name__ == "__main__":
     print("\nNext step: Convert to JSON for visualization")
     print(f"  python3 scripts/build_forecast_module.py {output_nc} \\")
     print(f"    --output frontend/public/data/auroraForecastPredictions_{num_steps}.json \\")
-    print("    --region-name 'Aurora Forecast: Norway June 8' \\")
+    print("    --region-name 'Aurora Forecast: India June 8' \\")
     print(f"    --max-steps {num_steps}")
