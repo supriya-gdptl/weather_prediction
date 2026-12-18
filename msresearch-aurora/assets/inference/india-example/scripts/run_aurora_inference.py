@@ -182,13 +182,13 @@ def save_forecast_netcdf(
     msl_list = [pred.surf_vars["msl"][0, 0].cpu().numpy() for pred in predictions]
 
     # Extract specific humidity at 1000 hPa only
-    # pressure_levels = predictions[0].metadata.atmos_levels
-    # level_idx = list(pressure_levels).index(1000)
+    pressure_levels = predictions[0].metadata.atmos_levels
+    level_idx = list(pressure_levels).index(1000)
 
-    # q_list = [
-    #     pred.atmos_vars["q"][0, 0, level_idx].cpu().numpy()
-    #     for pred in predictions
-    # ]
+    q_list = [
+        pred.atmos_vars["q"][0, 0, level_idx].cpu().numpy()
+        for pred in predictions
+    ]
 
     lat_dim, lon_dim = t2m_list[0].shape
     print(f"DEBUG: Extracted array shape: (lat={lat_dim}, lon={lon_dim})")
@@ -206,9 +206,9 @@ def save_forecast_netcdf(
     t2m = np.stack(t2m_list, axis=0)
     msl = np.stack(msl_list, axis=0)
     
-    # q = np.stack(q_list, axis=0)
+    q = np.stack(q_list, axis=0)
 
-    # print("q at 1000 hPa shape:", q.shape)
+    print("q at 1000 hPa shape:", q.shape)
 
     # Generate time coordinates (6-hour steps from base_time)
     num_steps = len(predictions)
@@ -229,7 +229,7 @@ def save_forecast_netcdf(
             "t2m": (["valid_time", "latitude", "longitude"], t2m),
             "msl": (["valid_time", "latitude", "longitude"], msl),
             # Specific humidity
-            # "q": (["valid_time", "latitude", "longitude"], q),
+            "q": (["valid_time", "latitude", "longitude"], q),
         },
         coords={
             "latitude": lats,
