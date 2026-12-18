@@ -216,3 +216,30 @@ python validate_forecast_rollout.py \
   --variable t2m \
   --plot ../india-example/data/india_june8_comparison_four_step.png
 ```
+
+5. Predict specific_humidity `q` at 1000 hPa
+```
+cd msresearch-aurora/assets/inference/india-example
+
+uv run python3 scripts/run_aurora_inference.py \                  
+  --surf data/india_surface.nc \
+  --atmos data/india_atmospheric.nc \
+  --static data/india_static.nc \
+  --output data/india_june8_forecast_q1000.nc --num_steps 4
+```
+
+6. Download specific_humidity data for June 8 for evaluation
+
+```
+cd msresearch-aurora/assets/inference/scripts
+
+python download_era5_subset.py \                                  
+    --dataset reanalysis-era5-pressure-levels \
+    --variables specific_humidity \
+    --levels 1000 \
+    --year 2025 --month 06 \
+    --days 08 \
+    --hours 00 06 12 18 \
+    --area 38.0 68.0 6.25 99.75 \
+    --target ../india-example/data/india_june8_q1000_actual.nc
+```
