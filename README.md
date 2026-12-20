@@ -243,3 +243,13 @@ python download_era5_subset.py \
     --area 38.0 68.0 6.25 99.75 \
     --target ../india-example/data/india_june8_q1000_actual.nc
 ```
+
+7. Evaluate specific_humidity(q) against actual
+```
+cd msresearch-aurora/assets/inference/scripts
+
+python evaluate_q.py
+```
+This should generate a folder india-example/data/evaluate_q and four error plots in png format
+
+Next: Heatwave prediction using Aurora 1.5
