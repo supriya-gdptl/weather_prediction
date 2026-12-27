@@ -116,3 +116,32 @@ python download_era5_subset.py \
     --target ../heatwave-example/data/india_t2m_hourly_2015_05.nc
 ```
 
+4. Run inference on Aurora 1.5
+
+Use May 1, 12:00 UTC and 18:00 UTC data to predict May 2, 0:00, 6:00, 12:00, and 18:00 `t2m` 
+
+```
+cd weather_prediction/msresearch-aurora/assets/inference/heatwave-example
+
+python scripts/run_aurora_inference.py \
+    --surf data/india_surface_2015_05.nc \
+    --atmos data/india_atmospheric_2015_05.nc \
+    --static data/aurora-0.25-v1.5-static.pickle \
+    --output data/may2_aurora15_forecast.nc \
+    --num_steps 4
+
+
+```
+
+5. Validate the prediction against ground truth
+```
+cd msresearch-aurora/assets/inference/scripts
+
+python validate_forecast_rollout.py \
+    --forecast ../heatwave-example/data/may2_aurora15_forecast.nc \
+    --observations ../heatwave-example/data/india_t2m_hourly_2015_05.nc \
+    --variable t2m \
+    --plot ../heatwave-example/data/may2_aurora15_validation.png \
+    --step-hours 6
+
+```

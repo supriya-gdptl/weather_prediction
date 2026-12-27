@@ -10,119 +10,158 @@ from datetime import datetime
 import numpy as np
 import torch
 import xarray as xr
-from aurora import Aurora, Batch, Metadata, rollout
+import pickle
+
+from aurora import AuroraV1p5, Batch, Metadata, rollout
+from aurora.insolation import insolation
+
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+
+print("Using device:", DEVICE)
+
 SPATIAL_PATCH_SIZE = 16  # Aurora requirement - dimensions must be divisible by 16
 
 
+
 def load_era5_input(surf_path: Path, atmos_path: Path, static_path: Path) -> Batch:
-    """Load last 2 timesteps from ERA5 files as Aurora input."""
+    """Prepare May 1, 12:00 and 18:00 ERA5 inputs for Aurora 1.5."""
 
-    print(f"Loading surface variables from: {surf_path.name}")
     ds_surf = xr.open_dataset(surf_path)
-
-    print(f"Loading atmospheric variables from: {atmos_path.name}")
     ds_atmos = xr.open_dataset(atmos_path)
 
-    print(f"Loading static variables from: {static_path.name}")
-    ds_static = xr.open_dataset(static_path)
+    # Select exactly the two required input timestamps.
+    input_times = [
+        datetime(2015, 5, 1, 12),
+        datetime(2015, 5, 1, 18),
+    ]
 
-    # Get last 2 timesteps (indices -2, -1)
-    time_indices = slice(-2, None)
+    selected_times = [
+        np.datetime64(t) for t in input_times
+    ]
 
-    print("\nUsing timesteps:")
-    print(f"  {ds_surf['valid_time'].isel(valid_time=-2).values}")
-    print(f"  {ds_surf['valid_time'].isel(valid_time=-1).values}")
+    ds_surf = ds_surf.sel(valid_time=selected_times)
+    ds_atmos = ds_atmos.sel(valid_time=selected_times)
 
-    # Extract SURFACE variables (File 1)
-    print("\nExtracting surface variables...")
+    print("Input timestamps:", ds_surf.valid_time.values)
+
+    # CDS NetCDF variable names -> Aurora variable names.
+    surf_name_map = {
+        "t2m": "2t",
+        "u10": "10u",
+        "v10": "10v",
+        "msl": "msl",
+        "d2m": "2d",
+        "tcwv": "tcwv",
+        "tcc": "tcc",
+        "u100": "100u",
+        "v100": "100v",
+        "sp": "sp",
+        "lcc": "lcc",
+        "mcc": "mcc",
+        "hcc": "hcc",
+        "skt": "skt",
+        "stl1": "stl1",
+        "swvl1": "swvl1",
+        "siconc": "ci",
+        "sd": "scaled_sd",
+    }
+
+    # Surface tensors: (batch, time, latitude, longitude).
     surf_vars = {}
-    for key, var_name in [
-        ("10u", "u10"),
-        ("10v", "v10"),
-        ("2t", "t2m"),
-        ("msl", "msl"),
-    ]:
-        data = ds_surf[var_name].isel(valid_time=time_indices).values.astype(np.float32)
-        # Shape: (2, lat, lon) -> need (1, 2, lat, lon) - batch dimension FIRST
-        if data.ndim == 3:
-            data = data[np.newaxis, :, :, :]
-        surf_vars[key] = torch.from_numpy(data)
-        print(f"  {key}: {surf_vars[key].shape}")
 
-    # Extract STATIC variables (separate file) - no time dimension
-    print("\nExtracting static variables...")
-    static_vars = {}
-    for key, var_name in [("lsm", "lsm"), ("z", "z"), ("slt", "slt")]:
-        data = ds_static[var_name].values.astype(np.float32)
-        # Remove any extra dimensions
-        if data.ndim == 3:
-            data = data[0, :, :]  # Take first time/batch if present
-        elif data.ndim == 4:
-            data = data[0, 0, :, :]
-        static_vars[key] = torch.from_numpy(data)
-        print(f"  {key}: {static_vars[key].shape}")
-
-    # Extract ATMOSPHERIC variables (File 2)
-    print("\nExtracting atmospheric variables...")
-    atmos_vars = {}
-    for key in ["z", "q", "t", "u", "v"]:
-        if key in ds_atmos:
-            data = ds_atmos[key].isel(valid_time=time_indices).values.astype(np.float32)
-            # Shape: (2, 4_levels, lat, lon) -> need (1, 2, 4, lat, lon) - batch dimension FIRST
-            if data.ndim == 4:
-                data = data[np.newaxis, :, :, :, :]
-            atmos_vars[key] = torch.from_numpy(data)
-            print(f"  {key}: {atmos_vars[key].shape}")
-
-    # Spatial cropping for Aurora patch size requirement
-    lat_size, lon_size = surf_vars["2t"].shape[-2:]
-    lat_crop = (lat_size // SPATIAL_PATCH_SIZE) * SPATIAL_PATCH_SIZE
-    lon_crop = (lon_size // SPATIAL_PATCH_SIZE) * SPATIAL_PATCH_SIZE
-
-    if lat_crop != lat_size or lon_crop != lon_size:
-        print(
-            f"\nCropping spatial dimensions: {lat_size}×{lon_size} → {lat_crop}×{lon_crop}"
+    for nc_name, aurora_name in surf_name_map.items():
+        data = ds_surf[nc_name].values[None].astype(np.float32)
+        surf_vars[aurora_name] = torch.from_numpy(
+            np.nan_to_num(data, nan=0.0)
         )
 
-    # Apply cropping to all variables
-    for key in surf_vars:
-        surf_vars[key] = surf_vars[key][..., :lat_crop, :lon_crop]
-    for key in static_vars:
-        static_vars[key] = static_vars[key][:lat_crop, :lon_crop]
-    for key in atmos_vars:
-        atmos_vars[key] = atmos_vars[key][..., :lat_crop, :lon_crop]
+    # Compute solar insolation for the two input timestamps.
+    lat = ds_surf.latitude.values.astype(np.float32)
+    lon = ds_surf.longitude.values.astype(np.float32)
+    lon = np.where(lon < 0, lon + 360, lon)
 
-    # Metadata
-    lat = torch.from_numpy(ds_surf["latitude"].values[:lat_crop].astype(np.float32))
-    lon_raw = ds_surf["longitude"].values[:lon_crop].astype(np.float32)
-    # Convert negative longitudes to 0-360 range (Aurora requirement)
-    lon_raw = np.where(lon_raw < 0, lon_raw + 360, lon_raw)
-    lon = torch.from_numpy(lon_raw)
-
-    # atmos_levels must be tuple of ints per official docs
-    atmos_levels = tuple(int(level) for level in ds_atmos["pressure_level"].values)
-
-    # Convert numpy.datetime64 to Python datetime
-    # NOTE: time must be tuple with ONE element (the SECOND timestep) per Aurora docs
-    times_np = ds_surf["valid_time"].isel(valid_time=time_indices).values
-    second_time = datetime.utcfromtimestamp(
-        int(times_np[1].astype("datetime64[ns]").astype(np.int64)) / 1e9
+    sol = np.stack(
+        [
+            insolation([t], lat, lon, enforce_2d=True)[0]
+            for t in input_times
+        ],
+        axis=0,
     )
 
-    metadata = Metadata(
-        lat=lat,
-        lon=lon,
-        time=(second_time,),  # Tuple with ONE element for batch size 1
-        atmos_levels=atmos_levels,
+    surf_vars["insolation"] = torch.from_numpy(
+        sol[None].astype(np.float32)
     )
+
+    # Atmospheric variables at all 13 required pressure levels.
+    levels = (
+        50, 100, 150, 200, 250, 300, 400,
+        500, 600, 700, 850, 925, 1000
+    )
+
+    atmos_vars = {}
+
+    for name in ["z", "u", "v", "t", "q"]:
+        data = (
+            ds_atmos[name]
+            .sel(pressure_level=list(levels))
+            .values[None]
+            .astype(np.float32)
+        )
+
+        atmos_vars[name] = torch.from_numpy(
+            np.nan_to_num(data, nan=0.0)
+        )
+
+    # Load Aurora 1.5's 36 static variables.
+    with open(static_path, "rb") as f:
+        static_raw = pickle.load(f)
+
+    # The official static pickle is on the global 0.25-degree ERA5 grid.
+    # Crop it to the exact latitude/longitude coordinates of your India data.
+    global_lat = np.arange(90.0, -90.01, -0.25)
+    global_lon = np.arange(0.0, 360.0, 0.25)
+
+    lat_idx = np.rint((90.0 - lat) / 0.25).astype(int)
+    lon_idx = np.rint((lon % 360.0) / 0.25).astype(int) % 1440
+
+    if np.any(lat_idx < 0) or np.any(lat_idx >= len(global_lat)):
+        raise ValueError("Latitude coordinates are outside the static grid.")
+
+    if np.any(lon_idx < 0) or np.any(lon_idx >= len(global_lon)):
+        raise ValueError("Longitude coordinates are outside the static grid.")
+
+    static_vars = {}
+
+    for name, values in static_raw.items():
+        values = np.asarray(values)
+
+        if values.shape == (len(global_lat), len(global_lon)):
+            values = values[np.ix_(lat_idx, lon_idx)]
+        elif values.shape != (len(lat), len(lon)):
+            raise ValueError(
+                f"Unexpected static shape for {name}: {values.shape}"
+            )
+
+        static_vars[name] = torch.from_numpy(
+            values.astype(np.float32)
+        )
+
+    print("Surface variables:", len(surf_vars))
+    print("Static variables:", len(static_vars))
+    print("Atmospheric variables:", len(atmos_vars))
+    print("Spatial grid:", len(lat), "x", len(lon))
 
     batch = Batch(
         surf_vars=surf_vars,
         static_vars=static_vars,
         atmos_vars=atmos_vars,
-        metadata=metadata,
+        metadata=Metadata(
+            lat=torch.from_numpy(lat),
+            lon=torch.from_numpy(lon),
+            time=(input_times[-1],),
+            atmos_levels=levels,
+        ),
     )
 
     ds_surf.close()
@@ -130,29 +169,34 @@ def load_era5_input(surf_path: Path, atmos_path: Path, static_path: Path) -> Bat
 
     return batch
 
+def run_forecast(input_batch: Batch, num_steps: int = 4):
+    """Run a 24-hour Aurora 1.5 forecast."""
 
-def run_forecast(input_batch: Batch, num_steps: int = 8) -> list[Batch]:
-    """Run Aurora rollout for num_steps (28 = 7 days at 6hr intervals)."""
-    print(f"\nLoading Aurora model on {DEVICE}...")
-    print("Preparing model weights; the first run may download them from Hugging Face.")
-    sys.stdout.flush()
-    model = Aurora(use_lora=False)  # Pretrained version without LoRA
-    model.load_checkpoint("microsoft/aurora", "aurora-0.25-pretrained.ckpt")
+    print(f"Loading Aurora 1.5 on {DEVICE}...")
+
+    model = AuroraV1p5()
+    model.load_checkpoint(
+        "microsoft/aurora",
+        "aurora-0.25-v1.5.ckpt"
+    )
+
     model.eval()
     model = model.to(DEVICE)
-    print("Model loaded successfully!")
 
-    print(
-        f"\nRunning {num_steps}-step forecast ({num_steps * 6} hours = {num_steps * 6 / 24:.1f} days)..."
-    )
-    print("This may take 5-10 minutes on GPU, longer on CPU...")
+    print("Aurora 1.5 loaded successfully.")
 
     with torch.inference_mode():
         predictions = [
-            pred.to("cpu") for pred in rollout(model, input_batch, steps=num_steps)
+            pred.to("cpu")
+            for pred in rollout(
+                model,
+                input_batch,
+                steps=num_steps
+            )
         ]
 
-    print("✓ Forecast complete!")
+    print(f"Generated {len(predictions)} forecast steps.")
+
     return predictions
 
 
@@ -212,7 +256,10 @@ def save_forecast_netcdf(
 
     # Generate time coordinates (6-hour steps from base_time)
     num_steps = len(predictions)
-    times = [base_time + np.timedelta64((i + 1) * 6, "h") for i in range(num_steps)]
+    times = [
+        np.datetime64(pred.metadata.time[0])
+        for pred in predictions
+    ]
 
     # Get spatial coordinates from first prediction
     first_pred = predictions[0]
@@ -263,67 +310,42 @@ def save_forecast_netcdf(
 
 
 if __name__ == "__main__":
-    import sys
 
-    # Parse command-line arguments or use defaults
-    if len(sys.argv) >= 9 and sys.argv[1] == "--surf":
+    if len(sys.argv) >= 11 and sys.argv[1] == "--surf":
         surf_nc = Path(sys.argv[2])
-        atmos_nc = Path(sys.argv[4])  # after --atmos
-        static_nc = Path(sys.argv[6])  # after --static
-        output_nc = Path(sys.argv[8])  # after --output
-        num_steps = int(sys.argv[10])  # after --num_steps
+        atmos_nc = Path(sys.argv[4])
+        static_nc = Path(sys.argv[6])
+        output_nc = Path(sys.argv[8])
+        num_steps = int(sys.argv[10])
     else:
-        # Default paths (India example bundled data)
-        surf_nc = Path("data/india_surface.nc")
-        atmos_nc = Path("data/india_atmospheric.nc")
-        static_nc = Path("data/india_static.nc")
-        output_nc = Path("data/india_june8_forecast.nc")
+        raise ValueError(
+            "Usage: python run_aurora_inference.py "
+            "--surf SURFACE.nc "
+            "--atmos ATMOSPHERIC.nc "
+            "--static STATIC.pickle "
+            "--output OUTPUT.nc "
+            "--num_steps 4"
+        )
 
-    # append num_steps to output_nc file name
-    output_nc = Path(str(output_nc).replace(".nc",f"_num_steps_{num_steps}.nc"))
+    print("Starting Aurora 1.5 inference...")
 
-    print("=" * 70)
-    print("Aurora Inference: India Regional Forecast")
-    print("=" * 70)
-    print(f"\nDevice: {DEVICE}")
-    print(
-        "\nHang tight -- initializing Aurora dependencies. The first progress update can take several minutes or more, depending on your hardware."
+    batch = load_era5_input(
+        surf_nc,
+        atmos_nc,
+        static_nc
     )
-    sys.stdout.flush()
 
-    # Load input data
-    print("\n" + "=" * 70)
-    print("PHASE 1: Loading ERA5 Input Data")
-    print("=" * 70)
-    batch = load_era5_input(surf_nc, atmos_nc, static_nc)
+    forecast = run_forecast(
+        batch,
+        num_steps=num_steps
+    )
 
-    print("\n✓ Input batch prepared:")
-    print(f"  Surface vars: {batch.surf_vars['2t'].shape}")
-    print(f"  Atmospheric vars: {batch.atmos_vars['t'].shape}")
-    print(f"  Grid: {len(batch.metadata.lat)}×{len(batch.metadata.lon)}")
-    print(f"  Pressure levels: {batch.metadata.atmos_levels}")
-
-    # Run Aurora inference
-    print("\n" + "=" * 70)
-    print("PHASE 2: Running Aurora Forecast")
-    print("=" * 70)
-    forecast = run_forecast(batch, num_steps=num_steps)
-
-    # Save results
-    print("\n" + "=" * 70)
-    print("PHASE 3: Saving Results")
-    print("=" * 70)
-    # Convert Python datetime back to numpy.datetime64 for NetCDF
     base_time = np.datetime64(batch.metadata.time[-1])
-    save_forecast_netcdf(forecast, output_nc, base_time)
 
-    print("\n" + "=" * 70)
-    print("✅ Aurora Inference Complete!")
-    print("=" * 70)
-    print(f"\nForecast output: {output_nc}")
-    print(f"Time range: {base_time} + 4 steps (1 day)")
-    print("\nNext step: Convert to JSON for visualization")
-    print(f"  python3 scripts/build_forecast_module.py {output_nc} \\")
-    print(f"    --output frontend/public/data/auroraForecastPredictions_{num_steps}.json \\")
-    print("    --region-name 'Aurora Forecast: India June 8' \\")
-    print(f"    --max-steps {num_steps}")
+    save_forecast_netcdf(
+        forecast,
+        output_nc,
+        base_time
+    )
+
+    print("Forecast complete:", output_nc)
