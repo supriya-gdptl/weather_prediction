@@ -145,3 +145,17 @@ python validate_forecast_rollout.py \
     --step-hours 6
 
 ```
+
+6. Heat wave prediction for last week of May 2015
+Use May 24, 2015 12h and 18h UTC data to predict rolling 7 day forcast from May 25 through May 31 i.e. 29 six-hour steps (7 days x 4 steps per day = 28 steps to get predictions till May 31, 18h UTC + 1 step to get predictions till May 31, 23h UTC). Total 174 hours.
+
+```
+cd weather_prediction/msresearch-aurora/assets/inference/heatwave-example
+
+python scripts/run_aurora_inference.py \
+    --surf data/india_surface_2015_05.nc \
+    --atmos data/india_atmospheric_2015_05.nc \
+    --static data/aurora-0.25-v1.5-static.pickle \
+    --output data/may25_31_aurora15_hourly.nc \
+    --num_steps 29
+```
