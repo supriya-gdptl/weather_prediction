@@ -32,8 +32,8 @@ def load_era5_input(surf_path: Path, atmos_path: Path, static_path: Path) -> Bat
 
     # Select exactly the two required input timestamps.
     input_times = [
-        datetime(2015, 5, 1, 12),
-        datetime(2015, 5, 1, 18),
+        datetime(2015, 5, 24, 12),
+        datetime(2015, 5, 24, 18),
     ]
 
     selected_times = [
@@ -200,6 +200,66 @@ def run_forecast(input_batch: Batch, num_steps: int = 4):
     return predictions
 
 
+def run_hourly_forecast(input_batch: Batch, num_steps: int = 29):
+    """Run Aurora 1.5 with hourly sub-steps."""
+
+    print(f"Loading Aurora 1.5 on {DEVICE}...")
+
+    model = AuroraV1p5()
+    model.load_checkpoint(
+        "microsoft/aurora",
+        "aurora-0.25-v1.5.ckpt"
+    )
+
+    model.eval()
+    model = model.to(DEVICE)
+
+    print("Aurora 1.5 loaded successfully.")
+
+    fine_lead_times = [
+        1.0, 2.0, 3.0, 4.0, 5.0, 6.0
+    ]
+
+    hourly_times = []
+    hourly_t2m = []
+
+    print(
+        f"Running {num_steps} six-hour steps "
+        f"with hourly output ({num_steps * 6} hours)..."
+    )
+
+    with torch.inference_mode():
+        for i, pred in enumerate(
+            rollout(
+                model,
+                input_batch,
+                steps=num_steps,
+                fine_lead_times=fine_lead_times,
+            )
+        ):
+            # Save only 2m temperature to avoid retaining
+            # all atmospheric and surface variables in memory.
+            t2m = (
+                pred.surf_vars["2t"][0, 0]
+                .detach()
+                .to("cpu")
+                .numpy()
+                .astype(np.float32, copy=True)
+            )
+
+            hourly_t2m.append(t2m)
+            hourly_times.append(
+                np.datetime64(pred.metadata.time[0])
+            )
+
+            if (i + 1) % 24 == 0:
+                print(f"Collected {i + 1} hourly predictions.")
+
+    print(f"Generated {len(hourly_t2m)} hourly predictions.")
+
+    return np.asarray(hourly_times), np.stack(hourly_t2m, axis=0)
+
+
 def save_forecast_netcdf(
     predictions: list[Batch], output_path: Path, base_time: np.datetime64
 ):
@@ -309,6 +369,65 @@ def save_forecast_netcdf(
     print(f"✓ Saved {output_path.stat().st_size / 1024 / 1024:.1f} MB")
 
 
+def save_hourly_t2m_netcdf(
+    input_batch: Batch,
+    hourly_times: np.ndarray,
+    hourly_t2m: np.ndarray,
+    output_path: Path,
+):
+    """Save hourly 2m temperature for May 25–31, 2015."""
+
+    # Select complete UTC days: May 25 00:00 through May 31 23:00.
+    start_time = np.datetime64("2015-05-25T00:00")
+    end_time = np.datetime64("2015-06-01T00:00")
+
+    mask = (hourly_times >= start_time) & (hourly_times < end_time)
+
+    selected_times = hourly_times[mask]
+    selected_t2m = hourly_t2m[mask]
+
+    if len(selected_times) != 168:
+        raise ValueError(
+            f"Expected 168 hourly timestamps, got {len(selected_times)}. "
+            "Check initialization time and rollout length."
+        )
+
+    lat = input_batch.metadata.lat.cpu().numpy()
+    lon = input_batch.metadata.lon.cpu().numpy()
+
+    ds = xr.Dataset(
+        {
+            "t2m": (
+                ["valid_time", "latitude", "longitude"],
+                selected_t2m,
+                {
+                    "long_name": "2 metre temperature",
+                    "units": "K",
+                },
+            )
+        },
+        coords={
+            "valid_time": selected_times,
+            "latitude": lat,
+            "longitude": lon,
+        },
+        attrs={
+            "description": "Aurora 1.5 hourly 2m temperature forecast",
+            "forecast_period": "2015-05-25 to 2015-05-31",
+            "forecast_initialization": "2015-05-24 18:00 UTC",
+            "model": "Aurora 1.5",
+            "num_main_steps": 29,
+            "temporal_resolution": "hourly",
+        },
+    )
+
+    ds.to_netcdf(output_path)
+
+    print(f"Saved hourly forecast: {output_path}")
+    print(f"Hourly records: {len(selected_times)}")
+    print(f"Temperature shape: {selected_t2m.shape}")
+
+
 if __name__ == "__main__":
 
     if len(sys.argv) >= 11 and sys.argv[1] == "--surf":
@@ -335,17 +454,29 @@ if __name__ == "__main__":
         static_nc
     )
 
-    forecast = run_forecast(
+    # forecast = run_forecast(
+    #     batch,
+    #     num_steps=num_steps
+    # )
+
+    # base_time = np.datetime64(batch.metadata.time[-1])
+
+    # save_forecast_netcdf(
+    #     forecast,
+    #     output_nc,
+    #     base_time
+    # )
+
+    hourly_times, hourly_t2m = run_hourly_forecast(
         batch,
         num_steps=num_steps
     )
 
-    base_time = np.datetime64(batch.metadata.time[-1])
-
-    save_forecast_netcdf(
-        forecast,
-        output_nc,
-        base_time
+    save_hourly_t2m_netcdf(
+        batch,
+        hourly_times,
+        hourly_t2m,
+        output_nc
     )
 
     print("Forecast complete:", output_nc)
